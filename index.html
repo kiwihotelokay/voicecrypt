@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>VoiceCrypt</title>
+<style>
+  :root { --bg:#0e1116; --card:#171b22; --line:#262c36; --text:#e6e9ee; --dim:#8b94a3; --acc:#4fd1a5; --warn:#f2b84b; --bad:#ef6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:18px 16px 40px; }
+  h1 { font-size:20px; margin:4px 0 2px; letter-spacing:.3px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .card.hl { border-color:var(--acc); }
+  label { display:block; font-size:13px; color:var(--dim); margin:0 0 6px; }
+  input[type=text], input[type=password], textarea, select {
+    width:100%; background:#0b0e12; color:var(--text); border:1px solid var(--line); border-radius:10px;
+    padding:11px 12px; font:inherit; outline:none; }
+  input:focus, textarea:focus, select:focus { border-color:var(--acc); }
+  textarea { min-height:96px; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row > * { flex:1; }
+  .stack > * + * { margin-top:10px; }
+  button { font:inherit; border:0; border-radius:10px; padding:11px 14px; cursor:pointer; background:#232934; color:var(--text); }
+  button.primary { background:var(--acc); color:#06281d; font-weight:600; }
+  button.danger { background:transparent; color:var(--bad); border:1px solid #4a2a2a; }
+  button.big { width:100%; padding:16px; font-size:17px; }
+  button.link { background:none; padding:4px 0; color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  .small { font-size:13px; color:var(--dim); }
+  .code { font-family:ui-monospace, Menlo, monospace; color:var(--acc); letter-spacing:.5px; }
+  .tabs { display:flex; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:4px; margin-bottom:14px; }
+  .tabs button { flex:1; background:transparent; color:var(--dim); }
+  .tabs button.on { background:#232934; color:var(--text); }
+  .hidden { display:none !important; }
+  .bar { height:6px; background:#0b0e12; border-radius:4px; overflow:hidden; margin-top:10px; }
+  .bar > div { height:100%; width:0; background:var(--acc); transition:width .1s linear; }
+  canvas#wf { width:100%; height:110px; display:block; border-radius:10px; background:#07090c; margin-top:10px; }
+  .qrwrap { background:#fff; border-radius:12px; padding:6px; width:100%; max-width:320px; margin:4px auto 10px; }
+  .qrwrap canvas { width:100%; height:auto; display:block; image-rendering:pixelated; }
+  video { width:100%; border-radius:12px; background:#000; }
+  .status { margin-top:10px; font-size:14px; color:var(--dim); min-height:20px; }
+  .status.warn, .warn { color:var(--warn); } .status.bad, .bad { color:var(--bad); } .status.good { color:var(--acc); }
+  .msg { white-space:pre-wrap; word-break:break-word; font-size:20px; margin:4px 0 8px; }
+  .contact { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .contact:first-child { border-top:0; }
+  .contact .nm { flex:1; } .contact .nm div:first-child { font-weight:600; }
+  .contact button { padding:6px 10px; font-size:13px; }
+  details summary { cursor:pointer; color:var(--dim); font-size:14px; }
+  details li { font-size:13.5px; color:var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>VoiceCrypt</h1>
+  <div class="sub">Encrypted text sent as sound.</div>
+
+  <!-- LOCK SCREEN -->
+  <section id="lock" class="hidden">
+    <div class="card stack">
+      <h2>Key book locked</h2>
+      <input type="password" id="unlockPass" placeholder="Key book passphrase" autocomplete="current-password">
+      <button id="unlockBtn" class="primary big">Unlock</button>
+      <div class="status" id="lockStatus"></div>
+      <button id="wipeFromLock" class="link small" style="color:var(--dim)">Forgot it? Erase everything and start over</button>
+    </div>
+  </section>
+
+  <section id="app" class="hidden">
+    <!-- incoming pairing request -->
+    <div id="incoming" class="card hl stack hidden">
+      <h2>Add contact</h2>
+      <div class="small"><span id="inFrom"></span> shared a key with you. Check that this code matches the one on their screen:</div>
+      <div class="code" id="inCode" style="font-size:24px"></div>
+      <label for="inName">Save as</label>
+      <input type="text" id="inName">
+      <div class="row"><button id="inSave" class="primary">Codes match — save</button><button id="inCancel">Cancel</button></div>
+    </div>
+
+    <div class="tabs">
+      <button data-tab="send" class="on">Send</button>
+      <button data-tab="recv">Receive</button>
+      <button data-tab="book">Contacts</button>
+    </div>
+
+    <!-- SEND -->
+    <section id="send">
+      <div class="card">
+        <label for="to">To</label>
+        <select id="to"></select>
+        <label for="text" style="margin-top:12px">Message</label>
+        <textarea id="text" placeholder="I love you"></textarea>
+        <div class="small" id="count" style="margin-top:6px"></div>
+        <div class="row" style="margin-top:12px">
+          <div>
+            <label for="mode">Speed</label>
+            <select id="mode">
+              <option value="fast">Fast — clean line</option>
+              <option value="normal" selected>Normal — phone calls</option>
+              <option value="robust">Robust — noisy / radio</option>
+            </select>
+          </div>
+          <div>
+            <label for="disguise">Sound</label>
+            <select id="disguise">
+              <option value="data" selected>Data tones</option>
+              <option value="melody">Melody / ringtone</option>
+            </select>
+          </div>
+        </div>
+        <div class="small" id="disHint" style="margin-top:6px"></div>
+        <div style="margin-top:14px"><button id="play" class="primary big">Play encrypted sound</button></div>
+        <div class="bar"><div id="prog"></div></div>
+        <div class="row" style="margin-top:10px"><button id="dl">Save as audio file (.wav)</button></div>
+        <div class="status" id="sendStatus"></div>
+      </div>
+    </section>
+
+    <!-- RECEIVE -->
+    <section id="recv" class="hidden">
+      <div class="card">
+        <button id="listen" class="primary big">Start listening</button>
+        <canvas id="wf" width="480" height="110"></canvas>
+        <div class="status" id="recvStatus">The receiver works out the sender and speed on its own.</div>
+      </div>
+      <div class="card hidden" id="result">
+        <label id="fromLbl">Decrypted message</label>
+        <div class="msg" id="msg"></div>
+        <div class="small" id="meta"></div>
+        <div class="small warn" id="alert" style="margin-top:6px"></div>
+      </div>
+      <div class="card">
+        <label for="file">Or decode a recording (voicemail, saved .wav, etc.)</label>
+        <input type="file" id="file" accept="audio/*">
+      </div>
+    </section>
+
+    <!-- CONTACTS -->
+    <section id="book" class="hidden">
+      <div class="card">
+        <h2>Contacts</h2>
+        <div id="list"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="pairBtn" class="primary">Show my QR</button>
+          <button id="scanBtn">Scan a QR</button>
+        </div>
+        <div style="margin-top:8px"><button id="passBtn" class="link">Add with a typed passphrase instead</button></div>
+      </div>
+
+      <!-- show QR -->
+      <div id="pairCard" class="card hl stack hidden">
+        <h2>Pair a new contact</h2>
+        <label for="myName">Your name, as they'll see it</label>
+        <input type="text" id="myName" maxlength="24" placeholder="e.g. Mike">
+        <label for="theirName">Save them as</label>
+        <input type="text" id="theirName" maxlength="40" placeholder="e.g. Wife">
+        <button id="makeQr" class="primary">Create key and show QR</button>
+        <div id="qrArea" class="hidden">
+          <div class="qrwrap"><canvas id="qr"></canvas></div>
+          <div class="small" style="text-align:center">Check code <span class="code" id="pairCode" style="font-size:20px"></span></div>
+          <div class="small" id="qrHint" style="text-align:center; margin-top:6px"></div>
+          <div class="small warn" style="text-align:center; margin-top:6px">This QR is the key. Show it only to them, in private. It hides in <span id="qrTimer"></span>.</div>
+          <div class="row" style="margin-top:12px"><button id="pairSave" class="primary">They scanned it — save</button><button id="pairCancel">Cancel</button></div>
+        </div>
+      </div>
+
+      <!-- scanner -->
+      <div id="scanCard" class="card hl stack hidden">
+        <h2>Scan their QR</h2>
+        <video id="cam" playsinline muted class="hidden"></video>
+        <div class="small" id="scanHint"></div>
+        <label for="pasteCode">Or paste a pairing code</label>
+        <div class="row"><input type="text" id="pasteCode" autocapitalize="off" spellcheck="false"><button id="pasteGo" style="flex:0 0 auto">Add</button></div>
+        <button id="scanClose">Close</button>
+      </div>
+
+      <!-- passphrase contact -->
+      <div id="passCard" class="card hl stack hidden">
+        <h2>Add with a passphrase</h2>
+        <div class="small">Both of you type the same long passphrase. This is weaker than QR pairing: one key covers both directions, and a short passphrase can be guessed.</div>
+        <input type="text" id="passName" placeholder="Contact name" maxlength="40">
+        <input type="text" id="passPhrase" placeholder="Shared passphrase" autocapitalize="off" spellcheck="false">
+        <div class="small">Check code: <span class="code" id="passCode">—</span></div>
+        <div class="row"><button id="passSave" class="primary">Save</button><button id="passCancel">Cancel</button></div>
+      </div>
+
+      <div class="card stack">
+        <h2>Security</h2>
+        <div class="small" id="vaultState"></div>
+        <div id="vaultSet" class="stack hidden">
+          <input type="password" id="newVault" placeholder="New key book passphrase" autocomplete="new-password">
+          <input type="password" id="newVault2" placeholder="Repeat passphrase" autocomplete="new-password">
+          <button id="vaultSave" class="primary">Set passphrase</button>
+        </div>
+        <div class="row">
+          <button id="vaultToggle"></button>
+          <button id="lockNow">Lock now</button>
+        </div>
+        <button id="wipe" class="danger">Erase all keys from this phone</button>
+      </div>
+    </section>
+
+    <div class="card">
+      <details>
+        <summary>Tips</summary>
+        <ul>
+          <li>Hold the sending phone's speaker right against the handset or radio mic, at about ¾ volume.</li>
+          <li>Start listening on the other end <em>before</em> you press Play.</li>
+          <li>Pair in person and compare check codes. A matching code proves the key arrived unchanged.</li>
+          <li>Each pair of people gets its own key, and each direction uses a different derived key. The receiver flags your own messages played back at you, and messages it has already received once.</li>
+          <li>Listeners can hear that tones were sent, but they can't tell what the message says or who it was meant for.</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+</main>
+
+<script>
+// Minimal QR encoder: byte mode, error-correction level M, versions 1–10. Returns boolean[][] (true = dark).
+const QR = (() => {
+  const ECC = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
+  const BLOCKS = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+  { let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; } for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]; }
+  const mul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0);
+  const rawModules = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const dataCodewords = v => Math.floor(rawModules(v) / 8) - ECC[v] * BLOCKS[v];
+  function divisor(deg) {
+    const r = new Array(deg).fill(0); r[deg - 1] = 1; let root = 1;
+    for (let i = 0; i < deg; i++) { for (let j = 0; j < deg; j++) { r[j] = mul(r[j], root); if (j + 1 < deg) r[j] ^= r[j + 1]; } root = mul(root, 2); }
+    return r;
+  }
+  function remainder(data, div) {
+    const r = new Array(div.length).fill(0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); for (let i = 0; i < div.length; i++) r[i] ^= mul(div[i], f); }
+    return r;
+  }
+  function alignPos(v, size) {
+    if (v === 1) return [];
+    const n = Math.floor(v / 7) + 2, step = Math.ceil((v * 4 + 4) / (n * 2 - 2)) * 2, r = [6];
+    for (let p = size - 7; r.length < n; p -= step) r.splice(1, 0, p);
+    return r;
+  }
+
+  function encode(text) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let v = 1;
+    for (; v <= 10; v++) { const cc = v < 10 ? 8 : 16; if (4 + cc + bytes.length * 8 <= dataCodewords(v) * 8) break; }
+    if (v > 10) throw new Error('QR payload too long');
+    const cap = dataCodewords(v) * 8, bits = [];
+    const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); for (const b of bytes) put(b, 8);
+    put(0, Math.min(4, cap - bits.length)); put(0, (8 - bits.length % 8) % 8);
+    for (let p = 0xec; bits.length < cap; p ^= 0xec ^ 0x11) put(p, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; data.push(b); }
+
+    // error correction + interleave
+    const nb = BLOCKS[v], el = ECC[v], raw = Math.floor(rawModules(v) / 8);
+    const nShort = nb - raw % nb, shortLen = Math.floor(raw / nb), div = divisor(el), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) {
+      const dat = data.slice(k, k + shortLen - el + (i < nShort ? 0 : 1)); k += dat.length;
+      const ecc = remainder(dat, div); if (i < nShort) dat.push(0); blocks.push(dat.concat(ecc));
+    }
+    const cw = [];
+    for (let i = 0; i < blocks[0].length; i++) for (let j = 0; j < nb; j++) if (i !== shortLen - el || j >= nShort) cw.push(blocks[j][i]);
+
+    // function patterns
+    const size = v * 4 + 17;
+    const M = Array.from({ length: size }, () => new Array(size).fill(false));
+    const F = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+    for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]])
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+      }
+    const ap = alignPos(v, size), last = ap.length - 1;
+    for (let i = 0; i <= last; i++) for (let j = 0; j <= last; j++) {
+      if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) continue;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ap[i] + dx, ap[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }
+    const drawFormat = mask => {
+      const d = (0 << 3) | mask; let r = d; // level M = 0b00
+      for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412, g = i => ((b >>> i) & 1) === 1;
+      for (let i = 0; i <= 5; i++) set(8, i, g(i));
+      set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8));
+      for (let i = 9; i < 15; i++) set(14 - i, 8, g(i));
+      for (let i = 0; i < 8; i++) set(size - 1 - i, 8, g(i));
+      for (let i = 8; i < 15; i++) set(8, size - 15 + i, g(i));
+      set(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (v >= 7) {
+      let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
+      const b = (v << 12) | r;
+      for (let i = 0; i < 18; i++) { const d = ((b >>> i) & 1) === 1, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, d); set(c, a, d); }
+    }
+    // data
+    let i = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!F[y][x] && i < cw.length * 8) { M[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+      }
+    }
+    // masks
+    const maskFn = [
+      (x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x, y) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
+      (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0, (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0];
+    const applyMask = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!F[y][x] && maskFn[m](x, y)) M[y][x] = !M[y][x]; };
+    const penalty = () => {
+      let p = 0, dark = 0;
+      const line = get => { let run = 1; for (let k = 1; k < size; k++) { if (get(k) === get(k - 1)) { run++; if (run === 5) p += 3; else if (run > 5) p++; } else run = 1; } };
+      for (let y = 0; y < size; y++) line(k => M[y][k]);
+      for (let x = 0; x < size; x++) line(k => M[k][x]);
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) { const c = M[y][x]; if (c === M[y][x + 1] && c === M[y + 1][x] && c === M[y + 1][x + 1]) p += 3; }
+      const pat = [true, false, true, true, true, false, true];
+      for (let y = 0; y < size; y++) for (let x = 0; x + 7 <= size; x++) {
+        let h = true, vv = true;
+        for (let k = 0; k < 7; k++) { if (M[y][x + k] !== pat[k]) h = false; if (M[x + k][y] !== pat[k]) vv = false; }
+        if (h) p += 40; if (vv) p += 40;
+      }
+      for (const row of M) for (const c of row) if (c) dark++;
+      p += Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size)) * 10;
+      return p;
+    };
+    let best = 0, bestP = Infinity;
+    for (let m = 0; m < 8; m++) { applyMask(m); drawFormat(m); const p = penalty(); if (p < bestP) { bestP = p; best = m; } applyMask(m); }
+    applyMask(best); drawFormat(best);
+    return M;
+  }
+
+  function toCanvas(text, canvas, px = 8) {
+    const M = encode(text), n = M.length, q = 4, s = (n + 2 * q) * px;
+    canvas.width = canvas.height = s;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, s, s); g.fillStyle = '#000';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (M[y][x]) g.fillRect((x + q) * px, (y + q) * px, px, px);
+  }
+  return { encode, toCanvas };
+})();
+if (typeof module !== 'undefined') module.exports = QR;
+
+// VoiceCrypt core: AES-256-GCM + Reed-Solomon + 16-tone MFSK acoustic modem.
+const VC = (() => {
+  const FS = 8000;                 // internal analysis rate
+  const H = 16;                    // analysis hop (2 ms at 8 kHz)
+  // Disguises: each is 16 distinct frequencies inside the phone band (300-3400 Hz).
+  const TONESETS = {
+    data:   { freqs: Array.from({ length: 16 }, (_, k) => 700 + k * 100), wake: 1450, ramp: 0.005 },
+    // C-major pentatonic E4..E7: random notes sound like a music box / ringtone, no dissonant clashes.
+    melody: { freqs: [329.6, 392.0, 440.0, 523.3, 587.3, 659.3, 784.0, 880.0,
+                      1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0, 2349.3, 2637.0], wake: 587.3, ramp: 0.016 }
+  };
+  const SET_ORDER = ['data', 'melody'];
+  const MODES = { fast: 0.06, normal: 0.1, robust: 0.16 };          // symbol seconds
+  const PRE = [0, 15, 0, 15, 0, 15, 4, 11, 2, 13];                  // preamble tones
+  const WAKE_HZ = 1450, WAKE_S = 0.4;
+  const NSYM = 16;                 // RS parity bytes (fixes up to 8 bad bytes)
+  const IV_LEN = 12, TAG_LEN = 16, TS_LEN = 4;
+  const MAX_PACKET = 255 - NSYM;
+  const MAX_TEXT_BYTES = MAX_PACKET - IV_LEN - TAG_LEN - TS_LEN;
+  const te = new TextEncoder(), td = new TextDecoder();
+
+  // ---------- GF(256) Reed-Solomon ----------
+  const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+  { let x = 1; for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+    for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255]; }
+  const gmul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0);
+  const gdiv = (a, b) => (a ? EXP[(LOG[a] + 255 - LOG[b]) % 255] : 0);
+  const gpow = (a, n) => EXP[(((LOG[a] * n) % 255) + 255) % 255];
+  const ginv = a => EXP[255 - LOG[a]];
+  const pScale = (p, x) => p.map(c => gmul(c, x));
+  function pAdd(p, q) {
+    const r = new Array(Math.max(p.length, q.length)).fill(0);
+    for (let i = 0; i < p.length; i++) r[i + r.length - p.length] = p[i];
+    for (let i = 0; i < q.length; i++) r[i + r.length - q.length] ^= q[i];
+    return r;
+  }
+  function pMul(p, q) {
+    const r = new Array(p.length + q.length - 1).fill(0);
+    for (let j = 0; j < q.length; j++) for (let i = 0; i < p.length; i++) r[i + j] ^= gmul(p[i], q[j]);
+    return r;
+  }
+  function pEval(p, x) { let y = p[0]; for (let i = 1; i < p.length; i++) y = gmul(y, x) ^ p[i]; return y; }
+  function pDivRem(dividend, divisor) {
+    const out = dividend.slice();
+    for (let i = 0; i < dividend.length - (divisor.length - 1); i++) {
+      const c = out[i];
+      if (c) for (let j = 1; j < divisor.length; j++) if (divisor[j]) out[i + j] ^= gmul(divisor[j], c);
+    }
+    return out.slice(out.length - (divisor.length - 1));
+  }
+  const GEN = (() => { let g = [1]; for (let i = 0; i < NSYM; i++) g = pMul(g, [1, gpow(2, i)]); return g; })();
+  function rsEncode(msg) {
+    const out = new Array(msg.length + NSYM).fill(0);
+    for (let i = 0; i < msg.length; i++) out[i] = msg[i];
+    for (let i = 0; i < msg.length; i++) {
+      const c = out[i];
+      if (c) for (let j = 1; j < GEN.length; j++) out[i + j] ^= gmul(GEN[j], c);
+    }
+    for (let i = 0; i < msg.length; i++) out[i] = msg[i];
+    return out;
+  }
+  function syndromes(msg) { const s = [0]; for (let i = 0; i < NSYM; i++) s.push(pEval(msg, gpow(2, i))); return s; }
+  function rsDecode(msgIn) { // returns corrected data bytes or null
+    let msg = Array.from(msgIn);
+    let s = syndromes(msg);
+    if (Math.max(...s) === 0) return msg.slice(0, msg.length - NSYM);
+    // Berlekamp-Massey
+    let errLoc = [1], oldLoc = [1];
+    for (let i = 0; i < NSYM; i++) {
+      const K = i + 1;
+      let delta = s[K];
+      for (let j = 1; j < errLoc.length; j++) delta ^= gmul(errLoc[errLoc.length - 1 - j], s[K - j]);
+      oldLoc = oldLoc.concat([0]);
+      if (delta) {
+        if (oldLoc.length > errLoc.length) {
+          const newLoc = pScale(oldLoc, delta);
+          oldLoc = pScale(errLoc, ginv(delta));
+          errLoc = newLoc;
+        }
+        errLoc = pAdd(errLoc, pScale(oldLoc, delta));
+      }
+    }
+    while (errLoc.length && errLoc[0] === 0) errLoc.shift();
+    const nErr = errLoc.length - 1;
+    if (nErr * 2 > NSYM) return null;
+    // Chien search
+    const rev = errLoc.slice().reverse(), pos = [];
+    for (let i = 0; i < msg.length; i++) if (pEval(rev, gpow(2, i)) === 0) pos.push(msg.length - 1 - i);
+    if (pos.length !== nErr) return null;
+    // Forney
+    const coefPos = pos.map(p => msg.length - 1 - p);
+    let loc = [1];
+    for (const i of coefPos) loc = pMul(loc, pAdd([1], [gpow(2, i), 0]));
+    const sRev = s.slice().reverse();
+    const ev = pDivRem(pMul(sRev, loc), [1].concat(new Array(loc.length).fill(0))).reverse();
+    const X = coefPos.map(c => gpow(2, -(255 - c)));
+    const E = new Array(msg.length).fill(0);
+    for (let i = 0; i < X.length; i++) {
+      const XiInv = ginv(X[i]);
+      let prime = 1;
+      for (let j = 0; j < X.length; j++) if (j !== i) prime = gmul(prime, 1 ^ gmul(XiInv, X[j]));
+      if (!prime) return null;
+      const y = gmul(X[i], pEval(ev.slice().reverse(), XiInv));
+      E[pos[i]] = gdiv(y, prime);
+    }
+    msg = pAdd(msg, E);
+    if (Math.max(...syndromes(msg)) !== 0) return null;
+    return msg.slice(0, msg.length - NSYM);
+  }
+
+  // ---------- crypto ----------
+  const normKey = p => p.toLowerCase().replace(/[\s\-]/g, '');
+  const keyCache = new Map();
+  // Typed passphrase: one key for both directions (compatible with v1).
+  async function keysFromPassphrase(pass) {
+    const n = normKey(pass);
+    if (!n) throw new Error('Enter a passphrase.');
+    if (keyCache.has('p:' + n)) return keyCache.get('p:' + n);
+    const base = await crypto.subtle.importKey('raw', te.encode(n), 'PBKDF2', false, ['deriveKey']);
+    const k = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: te.encode('voicecrypt/v1'), iterations: 200000, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const r = { send: k, recv: k, own: null };
+    keyCache.set('p:' + n, r);
+    return r;
+  }
+  // QR-paired 256-bit secret: separate keys per direction. Role 'A' made the QR, 'B' scanned it.
+  async function keysFromSecret(secret, role) {
+    const id = 's:' + role + ':' + b64u(secret);
+    if (keyCache.has(id)) return keyCache.get(id);
+    const base = await crypto.subtle.importKey('raw', secret, 'HKDF', false, ['deriveKey']);
+    const d = info => crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: te.encode('voicecrypt/v2'), info: te.encode(info) },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const ab = await d('A->B'), ba = await d('B->A');
+    const r = role === 'A' ? { send: ab, recv: ba, own: ab } : { send: ba, recv: ab, own: ba };
+    keyCache.set(id, r);
+    return r;
+  }
+  async function checkCode(material) {
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', typeof material === 'string' ? te.encode('vc-check/' + normKey(material)) : concat(te.encode('vc-check2/'), material)));
+    return [...h.slice(0, 3)].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase().replace(/(...)(...)/, '$1-$2');
+  }
+  const concat = (a, b) => { const r = new Uint8Array(a.length + b.length); r.set(a); r.set(b, a.length); return r; };
+  const b64u = u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  function generateKey() {
+    const A = 'abcdefghijkmnpqrstuvwxyz23456789'; // 32 symbols, no l/o/0/1
+    const r = crypto.getRandomValues(new Uint8Array(24));
+    let s = '';
+    for (let i = 0; i < 24; i++) { s += A[r[i] & 31]; if (i % 4 === 3 && i < 23) s += '-'; }
+    return s; // 120 bits
+  }
+
+  // ---------- framing ----------
+  async function buildSymbols(text, key) {
+    const body = te.encode(text);
+    if (body.length > MAX_TEXT_BYTES) throw new Error(`Message too long (max ${MAX_TEXT_BYTES} bytes).`);
+    const pt = new Uint8Array(TS_LEN + body.length);
+    new DataView(pt.buffer).setUint32(0, Math.floor(Date.now() / 60000));
+    pt.set(body, TS_LEN);
+    const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, pt));
+    const packet = [...iv, ...ct];
+    const L = packet.length;
+    const bytes = [L, L, L, ...rsEncode(packet)];
+    const syms = PRE.slice();
+    for (const b of bytes) syms.push(b >> 4, b & 15);
+    return syms;
+  }
+
+  function modulate(syms, mode, sr, setName = 'data') {
+    const set = TONESETS[setName] || TONESETS.data, freqs = set.freqs;
+    const T = MODES[mode];
+    const lead = 0.15, gap = 0.05, tail = 0.25;
+    const total = lead + WAKE_S + gap + syms.length * T + tail;
+    const out = new Float32Array(Math.ceil(total * sr));
+    const amp = 0.8, ramp = Math.round(set.ramp * sr);
+    const tone = (start, dur, f) => {
+      const n0 = Math.round(start * sr), n = Math.round(dur * sr);
+      for (let i = 0; i < n; i++) {
+        let g = 1;
+        if (i < ramp) g = 0.5 - 0.5 * Math.cos(Math.PI * i / ramp);
+        else if (i > n - ramp) g = 0.5 - 0.5 * Math.cos(Math.PI * (n - i) / ramp);
+        out[n0 + i] = amp * g * Math.sin(2 * Math.PI * f * i / sr);
+      }
+    };
+    tone(lead, WAKE_S, set.wake);
+    let t = lead + WAKE_S + gap;
+    for (const s of syms) { tone(t, T, freqs[s]); t += T; }
+    return out;
+  }
+
+  async function encode(text, sendKey, mode, sr, disguise = 'data') {
+    return modulate(await buildSymbols(text, sendKey), mode, sr, disguise);
+  }
+
+  // ---------- demodulation ----------
+  // Streaming resampler to 8 kHz (boxcar average) — keep one per input stream.
+  function makeDecimator(sr) {
+    const r = sr / FS; let acc = 0, cnt = 0, next = r, idx = 0;
+    return chunk => {
+      const out = [];
+      for (let i = 0; i < chunk.length; i++) {
+        acc += chunk[i]; cnt++; idx++;
+        if (idx >= next) { out.push(acc / cnt); acc = 0; cnt = 0; next += r; }
+      }
+      return Float32Array.from(out);
+    };
+  }
+
+  function analyze(x, freqs) {
+    const M = Math.floor(x.length / H);
+    const Pc = [], Ps = [];
+    for (let k = 0; k < 16; k++) {
+      const w = 2 * Math.PI * freqs[k] / FS;
+      const c = new Float64Array(M + 1), s = new Float64Array(M + 1);
+      // rotate a phasor instead of calling cos/sin each sample; renormalize every hop
+      let pr = 1, pi = 0, ac = 0, as = 0;
+      const cr = Math.cos(w), ci = -Math.sin(w);
+      for (let m = 0; m < M; m++) {
+        for (let j = 0; j < H; j++) {
+          const v = x[m * H + j];
+          ac += v * pr; as += v * pi;
+          const nr = pr * cr - pi * ci; pi = pr * ci + pi * cr; pr = nr;
+        }
+        const mag = Math.hypot(pr, pi); pr /= mag; pi /= mag;
+        c[m + 1] = ac; s[m + 1] = as;
+      }
+      Pc.push(c); Ps.push(s);
+    }
+    return { M, Pc, Ps };
+  }
+
+  function energies(A, m, w, buf) {
+    let tot = 1e-12, best = 0, bi = 0;
+    for (let k = 0; k < 16; k++) {
+      const dc = A.Pc[k][m + w] - A.Pc[k][m], ds = A.Ps[k][m + w] - A.Ps[k][m];
+      const e = dc * dc + ds * ds; buf[k] = e; tot += e;
+      if (e > best) { best = e; bi = k; }
+    }
+    return { tot, best, bi };
+  }
+
+  async function tryDecode(x8k, ring) {
+    if (x8k.length < FS || !ring.length) return { status: 'none' };
+    const key = ring;
+    let heardButFailed = false, incomplete = false;
+    for (const setName of SET_ORDER) {
+    const A = analyze(x8k, TONESETS[setName].freqs);
+    const buf = new Float64Array(16);
+    for (const [mode, T] of Object.entries(MODES)) {
+      const Th = Math.round(T * FS / H), a = Math.round(0.2 * Th), w = Math.round(0.65 * Th);
+      const preLen = PRE.length * Th;
+      const scores = new Float32Array(Math.max(0, A.M - preLen - Th));
+      for (let m0 = 0; m0 < scores.length; m0++) {
+        let sc = 0;
+        for (let i = 0; i < PRE.length; i++) {
+          const r = energies(A, m0 + i * Th + a, w, buf);
+          sc += buf[PRE[i]] / r.tot;
+        }
+        scores[m0] = sc / PRE.length;
+      }
+      // local maxima over threshold
+      const cands = [];
+      const half = Math.floor(Th / 2);
+      for (let m0 = 0; m0 < scores.length; m0++) {
+        if (scores[m0] < 0.45) continue;
+        let isMax = true;
+        for (let d = -half; d <= half && isMax; d++) {
+          const j = m0 + d; if (j >= 0 && j < scores.length && scores[j] > scores[m0]) isMax = false;
+        }
+        if (isMax) cands.push([scores[m0], m0]);
+      }
+      cands.sort((p, q) => q[0] - p[0]);
+      for (const [, m0] of cands.slice(0, 6)) {
+        for (const sc of [1, 1.003, 0.997, 1.006, 0.994, 1.01, 0.99, 1.014, 0.986, 1.02, 0.98])
+        for (const d of [0, -1, 1, -2, 2]) {
+          const res = await decodeAt(A, m0 + d, Th * sc, a, w, key, buf);
+          if (res.status === "ok") return { ...res, mode, disguise: setName };
+          if (res.status === 'badkey') heardButFailed = true;
+          if (res.status === 'incomplete') incomplete = true;
+        }
+      }
+    }
+    }
+    return { status: heardButFailed ? 'badkey' : incomplete ? 'incomplete' : 'none' };
+  }
+
+  async function decodeAt(A, m0, Th, a, w, key, buf) {
+    let pos = m0 + PRE.length * Th, drift = 0;
+    const read = () => {
+      const base = Math.round(pos + drift);
+      if (base + a + w + 2 > A.M) return null;
+      let best = null;
+      for (const s of [0, -1, 1, -2, 2]) {
+        const m = base + s + a;
+        if (m < 0) continue;
+        const r = energies(A, m, w, buf);
+        const ratio = (r.best / r.tot) * (1 - 0.02 * Math.abs(s));
+        if (!best || ratio > best.ratio) best = { ratio, sym: r.bi, s };
+      }
+      drift += 0.3 * best.s;
+      pos += Th;
+      return best.sym;
+    };
+    const readByte = () => { const h = read(); if (h === null) return null; const l = read(); if (l === null) return null; return (h << 4) | l; };
+    const hdr = [readByte(), readByte(), readByte()];
+    if (hdr.includes(null)) return { status: 'incomplete' };
+    const Ls = [];
+    if (hdr[0] === hdr[1] || hdr[0] === hdr[2]) Ls.push(hdr[0]); else if (hdr[1] === hdr[2]) Ls.push(hdr[1]);
+    for (const h of hdr) if (!Ls.includes(h)) Ls.push(h);
+    const valid = Ls.filter(L => L >= IV_LEN + TAG_LEN + TS_LEN && L <= MAX_PACKET);
+    if (!valid.length) return { status: 'none' };
+    const startPos = pos, startDrift = drift;
+    let sawRS = false;
+    for (const L of valid) {
+      pos = startPos; drift = startDrift;
+      const cw = [];
+      for (let i = 0; i < L + NSYM; i++) { const b = readByte(); if (b === null) return { status: 'incomplete' }; cw.push(b); }
+      const pkt = rsDecode(cw);
+      if (!pkt) continue;
+      sawRS = true;
+      try {
+        const iv = new Uint8Array(pkt.slice(0, IV_LEN));
+        const ct = new Uint8Array(pkt.slice(IV_LEN));
+        for (const k of key) {
+          try {
+            const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, k.key, ct));
+            const minutes = new DataView(pt.buffer).getUint32(0);
+            return { status: 'ok', text: td.decode(pt.slice(TS_LEN)), sentAt: new Date(minutes * 60000),
+                     id: k.id, kind: k.kind, msgId: b64u(iv) };
+          } catch (e) { /* not this key */ }
+        }
+      } catch (e) { /* malformed */ }
+    }
+    return { status: sawRS ? 'badkey' : 'none' };
+  }
+
+  function wav(samples, sr) {
+    const n = samples.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    ws(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+    return new Blob([b], { type: 'audio/wav' });
+  }
+
+  function duration(text, mode) {
+    const bytes = 3 + IV_LEN + TS_LEN + te.encode(text).length + TAG_LEN + NSYM;
+    return 0.85 + (PRE.length + bytes * 2) * MODES[mode];
+  }
+
+  return { FS, MODES, MAX_TEXT_BYTES, DISGUISES: SET_ORDER, encode, tryDecode, makeDecimator, generateKey, wav, duration,
+           keysFromPassphrase, keysFromSecret, checkCode, b64u, unb64u, clearCache: () => keyCache.clear(),
+           _rs: { rsEncode, rsDecode } };
+})();
+if (typeof module !== 'undefined') module.exports = VC;
+
+</script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const te = new TextEncoder(), td = new TextDecoder();
+  const LS = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+               set(k,v){ try { localStorage.setItem(k,v); return true; } catch(e){ return false; } },
+               del(k){ try { localStorage.removeItem(k); } catch(e){} } };
+  const show = (el, on = true) => $(el).classList.toggle('hidden', !on);
+  const setStatus = (el, msg, cls = '') => { $(el).textContent = msg; $(el).className = 'status ' + cls; };
+  const uid = () => VC.b64u(crypto.getRandomValues(new Uint8Array(9)));
+
+  // ================= key book storage =================
+  // book = { me, contacts:[{id,name,type:'qr'|'pass',role,secret|pass,code,added}], seen:[msgIds] }
+  let book = null, vaultKey = null, vaultSalt = null;
+  const VAULT_ITER = 600000;
+
+  async function vaultKeyFrom(pass, salt) {
+    const base = await crypto.subtle.importKey('raw', te.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: VAULT_ITER, hash: 'SHA-256' }, base,
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function save() {
+    const json = te.encode(JSON.stringify(book));
+    if (vaultKey) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, vaultKey, json));
+      LS.set('vc_vault', JSON.stringify({ salt: VC.b64u(vaultSalt), iv: VC.b64u(iv), ct: VC.b64u(ct) }));
+      LS.del('vc_book');
+    } else {
+      LS.set('vc_book', td.decode(json)); LS.del('vc_vault');
+    }
+  }
+  function lockApp() {
+    stopListening(); book = null; vaultKey = null; VC.clearCache();
+    $('unlockPass').value = ''; setStatus('lockStatus', '');
+    show('app', false); show('lock', true);
+  }
+  function wipeAll() {
+    if (!confirm('Erase every key and contact from this phone? This cannot be undone.')) return;
+    LS.del('vc_vault'); LS.del('vc_book'); LS.del('vc_key'); location.reload();
+  }
+
+  async function boot() {
+    const v = LS.get('vc_vault');
+    if (v) { show('lock', true); return; }
+    try { book = JSON.parse(LS.get('vc_book') || 'null'); } catch (e) { book = null; }
+    book = book || { me: '', contacts: [], seen: [] };
+    const old = LS.get('vc_key'); // migrate v1 single key
+    if (old) { book.contacts.push({ id: uid(), name: 'Saved key', type: 'pass', pass: old, code: await VC.checkCode(old), added: Date.now() }); LS.del('vc_key'); await save(); }
+    openApp();
+  }
+  $('unlockBtn').onclick = async () => {
+    try {
+      setStatus('lockStatus', 'Unlocking…');
+      const v = JSON.parse(LS.get('vc_vault'));
+      const salt = VC.unb64u(v.salt), k = await vaultKeyFrom($('unlockPass').value, salt);
+      const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: VC.unb64u(v.iv) }, k, VC.unb64u(v.ct));
+      book = JSON.parse(td.decode(pt)); vaultKey = k; vaultSalt = salt;
+      show('lock', false); openApp();
+    } catch (e) { setStatus('lockStatus', 'Wrong passphrase.', 'bad'); }
+  };
+  $('unlockPass').addEventListener('keydown', e => { if (e.key === 'Enter') $('unlockBtn').click(); });
+  $('wipeFromLock').onclick = wipeAll; $('wipe').onclick = wipeAll;
+  $('lockNow').onclick = () => { if (vaultKey) lockApp(); };
+
+  // auto-lock after 5 minutes in the background
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (vaultKey && hiddenAt && Date.now() - hiddenAt > 5 * 60000) lockApp();
+  });
+
+  function renderVault() {
+    $('vaultState').innerHTML = vaultKey
+      ? 'Your key book is <b>encrypted</b> with a passphrase. It locks itself after 5 minutes in the background.'
+      : '<span class="warn">Your key book is <b>not protected</b>.</span> Anyone who can open this browser on your phone can read and send messages as you.';
+    $('vaultToggle').textContent = vaultKey ? 'Change passphrase' : 'Protect with passphrase';
+    $('lockNow').disabled = !vaultKey;
+  }
+  $('vaultToggle').onclick = () => show('vaultSet', $('vaultSet').classList.contains('hidden'));
+  $('vaultSave').onclick = async () => {
+    const a = $('newVault').value, b = $('newVault2').value;
+    if (a.length < 10) return alert('Use at least 10 characters. Four or more random words works well.');
+    if (a !== b) return alert('The passphrases don’t match.');
+    vaultSalt = crypto.getRandomValues(new Uint8Array(16)); vaultKey = await vaultKeyFrom(a, vaultSalt);
+    await save(); $('newVault').value = $('newVault2').value = ''; show('vaultSet', false); renderVault();
+  };
+
+  // ================= app =================
+  function openApp() {
+    show('app', true);
+    $('myName').value = book.me || '';
+    renderContacts(); renderVault();
+    if (pendingPair) offerPair(pendingPair);
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    for (const t of ['send', 'recv', 'book']) show(t, t === b.dataset.tab);
+  });
+  const goTab = t => document.querySelector(`.tabs button[data-tab=${t}]`).click();
+
+  async function keysFor(c) {
+    return c.type === 'qr' ? VC.keysFromSecret(VC.unb64u(c.secret), c.role) : VC.keysFromPassphrase(c.pass);
+  }
+  function renderContacts() {
+    const list = $('list'); list.innerHTML = '';
+    if (!book.contacts.length) list.innerHTML = '<div class="small">No contacts yet. Pair in person with “Show my QR”.</div>';
+    for (const c of book.contacts) {
+      const d = document.createElement('div'); d.className = 'contact';
+      d.innerHTML = `<div class="nm"><div></div><div class="small">${c.type === 'qr' ? 'QR-paired' : 'Passphrase'} · code <span class="code">${c.code}</span></div></div><button>Delete</button>`;
+      d.querySelector('.nm div').textContent = c.name;
+      d.querySelector('button').onclick = async () => {
+        if (!confirm(`Delete ${c.name}? You'll need to pair again to message them.`)) return;
+        book.contacts = book.contacts.filter(x => x !== c); await save(); renderContacts();
+      };
+      list.appendChild(d);
+    }
+    const to = $('to'), prev = to.value; to.innerHTML = '';
+    for (const c of book.contacts) { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; to.appendChild(o); }
+    if (!book.contacts.length) { const o = document.createElement('option'); o.textContent = 'Add a contact first'; o.value = ''; to.appendChild(o); }
+    if ([...to.options].some(o => o.value === prev)) to.value = prev;
+  }
+
+  // ---------- pairing: show QR ----------
+  let pairing = null, qrTimer = null;
+  const pairPayload = (secret, name) => { const n = te.encode(name).slice(0, 30); const b = new Uint8Array(1 + 32 + n.length); b[0] = 2; b.set(secret, 1); b.set(n, 33); return VC.b64u(b); };
+  $('pairBtn').onclick = () => { closeCards(); show('pairCard'); show('qrArea', false); $('theirName').value = ''; $('theirName').focus(); };
+  $('makeQr').onclick = async () => {
+    const me = $('myName').value.trim(), them = $('theirName').value.trim();
+    if (!me || !them) return alert('Fill in both names.');
+    book.me = me; await save();
+    const secret = crypto.getRandomValues(new Uint8Array(32)), payload = pairPayload(secret, me);
+    const hosted = location.protocol === 'https:';
+    const text = hosted ? location.origin + location.pathname + '#vc=' + payload : 'VC2:' + payload;
+    QR.toCanvas(text, $('qr'), 8);
+    $('pairCode').textContent = await VC.checkCode(secret);
+    $('qrHint').textContent = hosted ? 'They can scan it with their normal camera app, or with “Scan a QR” in VoiceCrypt.'
+                                      : 'They should scan it with “Scan a QR” in VoiceCrypt.';
+    pairing = { secret, them };
+    show('qrArea'); $('qrArea').scrollIntoView({ behavior: 'smooth', block: 'center' }); let left = 180;
+    clearInterval(qrTimer);
+    const tick = () => { $('qrTimer').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (left-- <= 0) cancelPair(); };
+    tick(); qrTimer = setInterval(tick, 1000);
+  };
+  function cancelPair() { clearInterval(qrTimer); pairing = null; const g = $('qr').getContext('2d'); g.clearRect(0, 0, $('qr').width, $('qr').height); show('pairCard', false); }
+  $('pairCancel').onclick = cancelPair;
+  $('pairSave').onclick = async () => {
+    if (!pairing) return;
+    book.contacts.push({ id: uid(), name: pairing.them, type: 'qr', role: 'A', secret: VC.b64u(pairing.secret), code: await VC.checkCode(pairing.secret), added: Date.now() });
+    await save(); cancelPair(); renderContacts();
+  };
+
+  // ---------- pairing: receive ----------
+  let pendingPair = null;
+  function parsePair(text) {
+    const m = String(text).match(/(?:#vc=|^VC2:)([A-Za-z0-9_-]+)/);
+    if (!m) return null;
+    try {
+      const b = VC.unb64u(m[1]);
+      if (b[0] !== 2 || b.length < 33) return null;
+      return { secret: b.slice(1, 33), from: td.decode(b.slice(33)) || 'Someone' };
+    } catch (e) { return null; }
+  }
+  async function offerPair(p) {
+    pendingPair = p;
+    $('inFrom').textContent = p.from; $('inName').value = p.from;
+    $('inCode').textContent = await VC.checkCode(p.secret);
+    show('incoming'); window.scrollTo(0, 0);
+  }
+  $('inSave').onclick = async () => {
+    const p = pendingPair; if (!p) return;
+    const sec = VC.b64u(p.secret);
+    if (book.contacts.some(c => c.secret === sec)) { alert('You already have this contact.'); }
+    else book.contacts.push({ id: uid(), name: $('inName').value.trim() || p.from, type: 'qr', role: 'B', secret: sec, code: await VC.checkCode(p.secret), added: Date.now() });
+    pendingPair = null; show('incoming', false); await save(); renderContacts(); goTab('send');
+  };
+  $('inCancel').onclick = () => { pendingPair = null; show('incoming', false); };
+
+  // scanner
+  let scanStream = null, scanLoop = null;
+  $('scanBtn').onclick = async () => {
+    closeCards(); show('scanCard'); $('pasteCode').value = '';
+    if (!('BarcodeDetector' in window)) {
+      $('scanHint').textContent = location.protocol === 'https:'
+        ? 'This browser can’t scan QR codes in the page. Close this and point your phone’s normal camera app at their QR. It will open VoiceCrypt with the key.'
+        : 'This browser can’t scan QR codes in the page. Ask them to copy the pairing code to you some other way, then paste it here.';
+      return;
+    }
+    try {
+      const det = new BarcodeDetector({ formats: ['qr_code'] });
+      scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const v = $('cam'); v.srcObject = scanStream; await v.play(); show('cam');
+      $('scanHint').textContent = 'Point the camera at their QR code.';
+      scanLoop = setInterval(async () => {
+        try {
+          for (const c of await det.detect(v)) {
+            const p = parsePair(c.rawValue);
+            if (p) { stopScan(); show('scanCard', false); offerPair(p); return; }
+          }
+        } catch (e) {}
+      }, 300);
+    } catch (e) { $('scanHint').textContent = 'Couldn’t open the camera: ' + e.message; }
+  };
+  function stopScan() { clearInterval(scanLoop); if (scanStream) scanStream.getTracks().forEach(t => t.stop()); scanStream = null; show('cam', false); }
+  $('scanClose').onclick = () => { stopScan(); show('scanCard', false); };
+  $('pasteGo').onclick = () => { const p = parsePair($('pasteCode').value.trim()); if (!p) return alert('That isn’t a valid pairing code.'); stopScan(); show('scanCard', false); offerPair(p); };
+
+  // passphrase contact
+  $('passBtn').onclick = () => { closeCards(); show('passCard'); $('passName').value = $('passPhrase').value = ''; $('passCode').textContent = '—'; };
+  $('passPhrase').addEventListener('input', async () => { $('passCode').textContent = $('passPhrase').value.trim() ? await VC.checkCode($('passPhrase').value) : '—'; });
+  $('passCancel').onclick = () => show('passCard', false);
+  $('passSave').onclick = async () => {
+    const n = $('passName').value.trim(), p = $('passPhrase').value;
+    if (!n) return alert('Enter a name.');
+    if (p.replace(/[\s-]/g, '').length < 16) return alert('Use at least 16 characters. Short passphrases can be guessed by a computer.');
+    book.contacts.push({ id: uid(), name: n, type: 'pass', pass: p, code: await VC.checkCode(p), added: Date.now() });
+    await save(); show('passCard', false); renderContacts();
+  };
+  function closeCards() { stopScan(); cancelPair(); show('scanCard', false); show('passCard', false); }
+
+  // ================= send =================
+  let ctx = null;
+  const getCtx = () => (ctx = ctx || new (window.AudioContext || window.webkitAudioContext)());
+  function updateCount() {
+    const t = $('text').value || 'I love you', n = te.encode($('text').value).length;
+    $('count').textContent = `${n}/${VC.MAX_TEXT_BYTES} bytes · about ${Math.ceil(VC.duration(t, $('mode').value))} s of sound`;
+  }
+  const DIS_HINT = { data: 'Modem-like tones. Shortest, most robust.',
+                     melody: 'Sounds like a music box or ringtone. A little longer; just as reliable.' };
+  function refreshHint() { $('disHint').textContent = DIS_HINT[$('disguise').value]; }
+  $('text').addEventListener('input', updateCount); $('mode').onchange = updateCount;
+  $('disguise').onchange = refreshHint; updateCount(); refreshHint();
+  async function sendKey() {
+    const c = book.contacts.find(x => x.id === $('to').value);
+    if (!c) throw new Error('Add a contact first (Contacts tab).');
+    return (await keysFor(c)).send;
+  }
+  let playing = null;
+  $('play').onclick = async () => {
+    if (playing) { playing.stop(); return; }
+    try {
+      const text = $('text').value.trim(); if (!text) throw new Error('Type a message first.');
+      const c = getCtx(); await c.resume();
+      setStatus('sendStatus', 'Encrypting…');
+      const samples = await VC.encode(text, await sendKey(), $('mode').value, c.sampleRate, $('disguise').value);
+      const buf = c.createBuffer(1, samples.length, c.sampleRate); buf.getChannelData(0).set(samples);
+      const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+      const t0 = c.currentTime, dur = buf.duration; playing = src;
+      $('play').textContent = 'Stop'; setStatus('sendStatus', 'Transmitting… keep the phone steady.');
+      const tick = () => { if (playing !== src) return; $('prog').style.width = Math.min(100, (c.currentTime - t0) / dur * 100) + '%'; requestAnimationFrame(tick); };
+      tick();
+      src.onended = () => { playing = null; $('play').textContent = 'Play encrypted sound'; $('prog').style.width = '0'; setStatus('sendStatus', 'Sent.', 'good'); };
+      src.start();
+    } catch (e) { setStatus('sendStatus', e.message, 'bad'); }
+  };
+  $('dl').onclick = async () => {
+    try {
+      const text = $('text').value.trim(); if (!text) throw new Error('Type a message first.');
+      const samples = await VC.encode(text, await sendKey(), $('mode').value, 44100, $('disguise').value);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(VC.wav(samples, 44100));
+      a.download = 'message.wav'; document.body.appendChild(a); a.click(); a.remove();
+      setStatus('sendStatus', 'Audio file saved.', 'good');
+    } catch (e) { setStatus('sendStatus', e.message, 'bad'); }
+  };
+
+  // ================= receive =================
+  async function keyring() {
+    const ring = [];
+    for (const c of book.contacts) {
+      const k = await keysFor(c);
+      ring.push({ id: c.id, key: k.recv, kind: 'in' });
+      if (k.own) ring.push({ id: c.id, key: k.own, kind: 'own' });
+    }
+    return ring;
+  }
+  async function showResult(r) {
+    const c = book.contacts.find(x => x.id === r.id);
+    const name = c ? c.name : 'Unknown';
+    const replay = book.seen.includes(r.msgId);
+    if (!replay) { book.seen.push(r.msgId); book.seen = book.seen.slice(-300); await save(); }
+    show('result');
+    $('fromLbl').textContent = r.kind === 'own' ? `Your own message to ${name}` : `From ${name}`;
+    $('msg').textContent = r.text;
+    const mins = Math.round((Date.now() - r.sentAt) / 60000);
+    const age = mins < 1 ? 'just now' : mins < 120 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+    $('meta').textContent = `Sent ${r.sentAt.toLocaleString()} (${age}) · ${r.mode} speed · ${r.disguise === 'melody' ? 'melody' : 'data tones'}`;
+    const alerts = [];
+    if (r.kind === 'own') alerts.push('⚠ This is a message you sent, played back to you. Someone may have recorded your transmission.');
+    if (replay) alerts.push('⚠ You already received this exact message. It is a repeat or a replayed recording.');
+    if (Math.abs(mins) > 30) alerts.push('⚠ Sent more than 30 minutes ago. It could be a replayed recording.');
+    $('alert').textContent = alerts.join(' ');
+  }
+  function report(r) {
+    if (r.status === 'ok') { setStatus('recvStatus', 'Message received and verified.', 'good'); showResult(r); return true; }
+    if (r.status === 'badkey') setStatus('recvStatus', 'Heard a message, but none of your keys open it. It may be meant for someone else.', 'bad');
+    else if (r.status === 'incomplete') setStatus('recvStatus', 'Receiving…', 'warn');
+    return false;
+  }
+  let rx = null;
+  async function startListening() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t use the microphone here. Open VoiceCrypt from its https address.');
+    const ring = await keyring();
+    if (!ring.length) throw new Error('Add a contact first (Contacts tab).');
+    const c = getCtx(); await c.resume();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const src = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1);
+    const an = c.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0;
+    const mute = c.createGain(); mute.gain.value = 0;
+    src.connect(an); src.connect(proc); proc.connect(mute); mute.connect(c.destination);
+    const dec = VC.makeDecimator(c.sampleRate), chunks = []; let total = 0; const MAXS = 60 * VC.FS;
+    proc.onaudioprocess = e => { const y = dec(e.inputBuffer.getChannelData(0)); chunks.push(y); total += y.length; while (total - chunks[0].length > MAXS) total -= chunks.shift().length; };
+    let busy = false;
+    const timer = setInterval(async () => {
+      if (busy || !rx) return; busy = true;
+      try {
+        const x = new Float32Array(total); let o = 0; for (const ch of chunks) { x.set(ch, o); o += ch.length; }
+        const r = await VC.tryDecode(x, ring);
+        if (rx && report(r)) stopListening();
+      } catch (e) { setStatus('recvStatus', e.message, 'bad'); stopListening(); }
+      busy = false;
+    }, 1500);
+    const cv = $('wf'), g = cv.getContext('2d'), bins = new Uint8Array(an.frequencyBinCount);
+    const hz = c.sampleRate / an.fftSize, lo = Math.floor(600 / hz), hi = Math.ceil(2300 / hz);
+    const draw = () => {
+      if (!rx) return; an.getByteFrequencyData(bins); g.drawImage(cv, -2, 0);
+      for (let y = 0; y < cv.height; y++) { const b = bins[Math.round(hi - (y / cv.height) * (hi - lo))]; g.fillStyle = `rgb(${b * 0.3 | 0},${b * 0.82 | 0},${b * 0.65 | 0})`; g.fillRect(cv.width - 2, y, 2, 1); }
+      requestAnimationFrame(draw);
+    };
+    rx = { stream, proc, src, timer }; draw();
+  }
+  function stopListening() {
+    if (!rx) return;
+    clearInterval(rx.timer); rx.proc.disconnect(); rx.src.disconnect(); rx.stream.getTracks().forEach(t => t.stop());
+    rx = null; $('listen').textContent = 'Start listening';
+  }
+  $('listen').onclick = async () => {
+    if (rx) { stopListening(); setStatus('recvStatus', 'Stopped.'); return; }
+    try {
+      show('result', false); await startListening();
+      $('listen').textContent = 'Stop listening'; setStatus('recvStatus', 'Listening… play the message now.');
+    } catch (e) { setStatus('recvStatus', e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser settings.' : e.message, 'bad'); }
+  };
+  $('file').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      setStatus('recvStatus', 'Decoding file…');
+      const ab = await f.arrayBuffer(), c = getCtx();
+      const audio = await new Promise((res, rej) => c.decodeAudioData(ab, res, rej));
+      const r = await VC.tryDecode(VC.makeDecimator(audio.sampleRate)(audio.getChannelData(0)), await keyring());
+      if (!report(r) && r.status !== 'badkey') setStatus('recvStatus', 'No message found in that recording.', 'bad');
+    } catch (err) { setStatus('recvStatus', 'Couldn’t read that file: ' + (err.message || err), 'bad'); }
+    e.target.value = '';
+  };
+
+  // ================= start =================
+  function takeHash() {
+    const p = parsePair(location.hash);
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search); // wipe key from address bar
+    if (p) { pendingPair = p; if (book) offerPair(p); }
+  }
+  window.addEventListener('hashchange', takeHash);
+  takeHash();
+  boot();
+})();
+</script>
+</body>
+</html>
