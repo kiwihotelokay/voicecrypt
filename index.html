@@ -92,7 +92,7 @@
         <label for="to">To</label>
         <select id="to"></select>
         <label for="text" style="margin-top:12px">Message</label>
-        <textarea id="text" placeholder="I love you"></textarea>
+        <textarea id="text" placeholder="Type Message Here"></textarea>
         <div class="small" id="count" style="margin-top:6px"></div>
         <div class="row" style="margin-top:12px">
           <div>
@@ -205,6 +205,20 @@
 
     <div class="card">
       <details>
+        <summary>New here? How it works</summary>
+        <p class="small">VoiceCrypt turns a typed message into encrypted sound. A phone with the same key, listening to that sound over a phone call, radio, or in the room, turns it back into the message. Anyone else just hears tones.</p>
+        <p class="small" style="margin-top:8px"><b>Set up once, in person:</b></p>
+        <ul>
+          <li>One person opens <b>Contacts → Show my QR</b>, the other scans it (phone camera, or <b>Scan a QR</b>). Do this side by side.</li>
+          <li>Check that the short code matches on both phones, then save. You each now hold a shared key for the other.</li>
+        </ul>
+        <p class="small" style="margin-top:8px"><b>To send:</b> pick the contact, type the message, hold your phone's speaker to the other phone's mic (or a handset / radio), and press <b>Play encrypted sound</b>.</p>
+        <p class="small" style="margin-top:8px"><b>To receive:</b> open the <b>Receive</b> tab and press <b>Start listening</b> <em>before</em> the other person plays. It shows who it's from and verifies it. You can also decode a saved recording or voicemail with the file picker there.</p>
+      </details>
+    </div>
+
+    <div class="card">
+      <details>
         <summary>Tips</summary>
         <ul>
           <li>Hold the sending phone's speaker right against the handset or radio mic, at about ¾ volume.</li>
@@ -213,6 +227,16 @@
           <li>Each pair of people gets its own key, and each direction uses a different derived key. The receiver flags your own messages played back at you, and messages it has already received once.</li>
           <li>Listeners can hear that tones were sent, but they can't tell what the message says or who it was meant for.</li>
         </ul>
+      </details>
+    </div>
+
+    <div class="card">
+      <details>
+        <summary>Security &amp; privacy</summary>
+        <p class="small"><b>Encryption:</b> messages use AES-256-GCM, the same class of encryption trusted for top-secret data. The key is created on your phones and shared only in person through the QR code — it never travels over any network, and no server ever sees it.</p>
+        <p class="small" style="margin-top:8px"><b>Quantum-resistant by design.</b> The encryption that future quantum computers threaten is <em>public-key</em> cryptography (RSA, elliptic-curve) — the kind used to set up keys in web browsers and most messaging apps. VoiceCrypt uses none of it: keys are exchanged in person, and AES-256 is considered safe against quantum attack. So a recording of your tones can't be stored today and decrypted by a quantum computer later ("harvest now, decrypt later").</p>
+        <p class="small" style="margin-top:8px"><b>Prefer QR pairing over typed passphrases.</b> A QR-paired contact uses a full random 256-bit key. A passphrase is only as strong as the phrase you choose.</p>
+        <p class="small" style="margin-top:8px"><b>What it does and doesn't hide.</b> An eavesdropper can't read your message or tell who it's for, but they <em>can</em> hear that tones were sent. The weakest point is the phone itself — turn on the key-book passphrase (Contacts → Security) so a lost or unlocked phone doesn't expose your keys.</p>
       </details>
     </div>
   </section>
